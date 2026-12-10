@@ -290,11 +290,17 @@ pub fn parse_placeholder_key(key: &str) -> Option<(&str, usize)> {
 
 /// Parse visible body paragraphs from the original response only.
 /// Pages requiring site JavaScript for ordering belong in the site's reader.
-pub fn read_fragment(html: &str) -> Result<String> {
+pub fn chapterlog_src(html: &str) -> Option<String> {
+    let doc = aidoku::imports::html::Html::parse(html.as_bytes()).ok()?;
+    doc.select_first("script[src*=chapterlog]")?.attr("src")
+}
+
+pub fn extract_fragment(html: &str, chapter_id: Option<i64>, params: Option<&crate::restore::ShuffleParams>, url: &str) -> Result<String> {
     let doc = aidoku::imports::html::Html::parse(html.as_bytes())?;
     let content = doc.select_first("#acontent").ok_or_else(|| error!("原站未返回可读正文"))?;
     let mut parts = Vec::new();
     let mut visible = Vec::new();
+    let mut slots = Vec::new();
     for child in content.children() {
         if crate::markdown::invisible(&child) { continue; }
         if matches!(child.tag_name().as_deref(), Some("p" | "div" | "section" | "blockquote")) {
@@ -302,6 +308,7 @@ pub fn read_fragment(html: &str) -> Result<String> {
             crate::markdown::visible_text(&child, &mut plain);
             // When links or emphasis wrap a notice, their Markdown syntax must
             // not interrupt detection. Keep rich formatting on normal pages.
+            if child.tag_name().as_deref() == Some("p") && !plain.trim().is_empty() { slots.push(parts.len()); }
             visible.push(plain);
             parts.push(paragraph_to_markdown(&child));
         } else if child.tag_name().as_deref() == Some("img") {
@@ -313,6 +320,28 @@ pub fn read_fragment(html: &str) -> Result<String> {
             }
         }
     }
+    // The response can stop mid-paragraph. Only consume a marker at the
+    // end of the last visible block, before replaying the permutation.
+    let mut truncated = false;
+    if let Some(i) = visible.iter().rposition(|s| !s.trim().is_empty()) {
+        for marker in FAILURE_MARKERS {
+            if let Some(prefix) = visible[i].trim_end().strip_suffix(marker) {
+                let clean = prefix.trim_end().to_string();
+                parts[i] = parts[i].trim_end().strip_suffix(marker).unwrap_or(&clean).trim_end().to_string();
+                visible[i] = clean;
+                truncated = true;
+                break;
+            }
+        }
+    }
+    // Only direct paragraphs move. Images and other blocks keep their positions.
+    if let (Some(id), Some(params)) = (chapter_id, params) {
+        let original: Vec<_> = slots.iter().map(|&i| (core::mem::take(&mut parts[i]), core::mem::take(&mut visible[i]))).collect();
+        for ((text, plain), dest) in original.into_iter().zip(crate::restore::restore_indices(slots.len(), id, params)) {
+            parts[slots[dest]] = text;
+            visible[slots[dest]] = plain;
+        }
+    }
     let mut text = parts.join("\n\n");
     let mut plain = visible.join("\n\n");
     let notice = crate::notice::strip(&mut plain);
@@ -320,8 +349,8 @@ pub fn read_fragment(html: &str) -> Result<String> {
     if text.trim().is_empty() {
         bail!("{}", if notice { "原站只返回了浏览器兼容提示" } else { "原站未返回可读正文" });
     }
-    if FAILURE_MARKERS.iter().any(|marker| text.contains(marker)) || doc.select_first("script[src*=chapterlog]").is_some() {
-        bail!("原站需要网页阅读器才能显示完整、顺序正确的正文");
+    if truncated {
+        text = format!("{}\n\n原站仅返回了部分正文。[打开章节原网页]({url})", text.trim());
     }
     Ok(text.trim().to_string())
 }

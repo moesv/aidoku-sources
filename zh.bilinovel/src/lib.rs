@@ -5,6 +5,7 @@ mod html;
 mod markdown;
 mod net;
 mod notice;
+mod restore;
 #[cfg(test)]
 mod fixture_tests;
 mod tags;
@@ -81,13 +82,19 @@ impl Source for Bilinovel {
         let url = Url::chapter(&manga.key, &chapter_key).to_string();
         let mut fragments = Vec::new();
         let mut current = url.clone();
+        let mut chapter_id = None;
+        let mut params = None;
         for page in 1..=MAX_CHAPTER_PAGES {
             let response = Request::get(&current)?.send()?;
             if !(200..300).contains(&response.status_code()) {
                 bail!("原站返回 HTTP {}。请打开章节原网页 {}", response.status_code(), url);
             }
             let html = response.get_string()?;
-            let text = html::read_fragment(&html).map_err(|err| match err { aidoku::AidokuError::Message(m) => error!("{m}。请打开章节原网页 {url}"), other => other })?;
+            if page == 1 {
+                chapter_id = restore::parse_chapter_id(&html);
+                params = html::chapterlog_src(&html).and_then(restore::shuffle_params);
+            }
+            let text = html::extract_fragment(&html, chapter_id, params.as_ref(), &url).map_err(|err| match err { aidoku::AidokuError::Message(m) => error!("{m}。请打开章节原网页 {url}"), other => other })?;
             fragments.push(text);
             let next = Url::chapter_page(&manga.key, &chapter_key, page + 1).to_string();
             let relative = next.strip_prefix(BASE_URL).unwrap_or(&next);

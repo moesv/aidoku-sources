@@ -35,9 +35,9 @@ jobs:
           cp res/* Payload/
           cp target/wasm32-unknown-unknown/release/bilinovel.wasm Payload/main.wasm
           node -e "const b=require('fs').readFileSync('Payload/main.wasm');if(!WebAssembly.validate(b))throw Error('invalid wasm'); const e=WebAssembly.Module.exports(new WebAssembly.Module(b));if(!e.some(x=>x.name==='get_page_list'))throw Error('missing reader export')"
-          zip -q -r zh.bilinovel-v3.aix Payload
-          unzip -t zh.bilinovel-v3.aix
+          zip -q -r zh.bilinovel-v4.aix Payload
+          unzip -t zh.bilinovel-v4.aix
       - uses: actions/upload-artifact@v4
         with:
-          name: zh.bilinovel-v3
-          path: zh.bilinovel/zh.bilinovel-v3.aix
+          name: zh.bilinovel-v4
+          path: zh.bilinovel/zh.bilinovel-v4.aix
