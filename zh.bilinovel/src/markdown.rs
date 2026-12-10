@@ -163,7 +163,31 @@ fn convert_block_container(element: &Element, output: &mut String) {
 	}
 }
 
+pub(crate) fn visible_text(element: &Element, output: &mut String) {
+    let mut children = element.children();
+    for node in element.child_nodes() {
+        match node.kind() {
+            Kind::TextNode => { if let Some(s) = node.text() { output.push_str(&s); } }
+            Kind::Element => if let Some(child) = children.next() && !invisible(&child) {
+                if child.tag_name().as_deref() == Some("br") { output.push('\n'); }
+                visible_text(&child, output);
+            },
+            _ => {}
+        }
+    }
+}
+
+pub(crate) fn invisible(element: &Element) -> bool {
+    if element.has_attr("hidden") || element.attr("aria-hidden").as_deref() == Some("true") { return true; }
+    if matches!(element.tag_name().as_deref(), Some("script" | "style" | "template" | "noscript")) { return true; }
+    element.attr("style").is_some_and(|style| {
+        let css: String = style.chars().filter(|ch| !ch.is_whitespace()).collect();
+        css.contains("display:none") || css.contains("visibility:hidden")
+    })
+}
+
 fn convert_element_to_markdown(element: &Element, output: &mut String) {
+	if invisible(element) { return; }
 	let tag = element.tag_name().unwrap_or_default();
 	match tag.as_str() {
 		"p" | "figcaption" | "dt" | "dd" | "summary" => {

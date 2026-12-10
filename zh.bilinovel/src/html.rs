@@ -294,19 +294,29 @@ pub fn read_fragment(html: &str) -> Result<String> {
     let doc = aidoku::imports::html::Html::parse(html.as_bytes())?;
     let content = doc.select_first("#acontent").ok_or_else(|| error!("原站未返回可读正文"))?;
     let mut parts = Vec::new();
+    let mut visible = Vec::new();
     for child in content.children() {
-        if child.has_attr("hidden") || child.attr("aria-hidden").as_deref() == Some("true") { continue; }
-        if child.tag_name().as_deref() == Some("p") {
+        if crate::markdown::invisible(&child) { continue; }
+        if matches!(child.tag_name().as_deref(), Some("p" | "div" | "section" | "blockquote")) {
+            let mut plain = String::new();
+            crate::markdown::visible_text(&child, &mut plain);
+            // When links or emphasis wrap a notice, their Markdown syntax must
+            // not interrupt detection. Keep rich formatting on normal pages.
+            visible.push(plain);
             parts.push(paragraph_to_markdown(&child));
         } else if child.tag_name().as_deref() == Some("img") {
             if let Some(url) = child.attr("data-src").or_else(|| child.attr("src"))
                 && url.starts_with("https://") && !url.contains(['<','>','\n']) {
-                parts.push(format!("![](<{url}>)"));
+                let image = format!("![](<{url}>)");
+                visible.push(image.clone());
+                parts.push(image);
             }
         }
     }
     let mut text = parts.join("\n\n");
-    let notice = crate::notice::strip(&mut text);
+    let mut plain = visible.join("\n\n");
+    let notice = crate::notice::strip(&mut plain);
+    if notice { text = plain; }
     if text.trim().is_empty() {
         bail!("{}", if notice { "原站只返回了浏览器兼容提示" } else { "原站未返回可读正文" });
     }

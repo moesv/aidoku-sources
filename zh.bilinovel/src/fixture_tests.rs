@@ -22,3 +22,9 @@ fn ignore_notice_in_script() {
     let html = aidoku::alloc::format!("<script>{NOTICE}</script><div id='acontent'><p>真实正文。</p></div>");
     assert_eq!(read_fragment(&html).unwrap(), "真实正文。");
 }
+
+#[aidoku_test]
+fn notice_with_links_and_emoticon() {
+    let html = NOTICE.replace("<p>抱歉", "<p>（0 0）</p><p>抱歉").replace("Chrome浏览器", "<a href='https://example.org'>Chrome浏览器</a>");
+    assert!(matches!(read_fragment(&html), Err(aidoku::AidokuError::Message(m)) if m.contains("兼容提示")));
+}
