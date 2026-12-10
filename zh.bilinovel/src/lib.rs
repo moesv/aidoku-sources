@@ -67,6 +67,33 @@ impl Source for Bilinovel {
 	}
 
 	fn get_page_list(&self, manga: Manga, chapter: Chapter) -> Result<Vec<Page>> {
+        // Aidoku reads the chapter twice when switching to its text controller.
+        // Keep one successful result for that handoff. Consume it so a later
+        // deliberate reopen still refreshes a partial upstream response.
+        let cached = {
+            let mut slot = HANDOFF.lock();
+            if slot.as_ref().is_some_and(|(m, c, _)| m == &manga.key && c == &chapter.key) {
+                slot.take().map(|(_, _, text)| text)
+            } else { None }
+        };
+        let text = match cached {
+            Some(text) => text,
+            None => {
+                let text = load_chapter(&manga, &chapter)?;
+                if text.trim().is_empty() { bail!("原站未返回可读正文"); }
+                if text.len() <= 2 * 1024 * 1024 {
+                    *HANDOFF.lock() = Some((manga.key, chapter.key, text.clone()));
+                }
+                text
+            }
+        };
+        Ok(vec![Page { content: PageContent::text(text), ..Default::default() }])
+	}
+}
+
+static HANDOFF: spin::Mutex<Option<(String, String, String)>> = spin::Mutex::new(None);
+
+fn load_chapter(manga: &Manga, chapter: &Chapter) -> Result<String> {
 		// The catalogue lists some chapters as placeholder keys
 		// (`v{volume}-{index}`); the volume page has their real links.
 		let chapter_key = match html::parse_placeholder_key(&chapter.key) {
@@ -76,7 +103,7 @@ impl Source for Bilinovel {
 					error!("no chapter {index} on volume {volume} of {}", manga.key)
 				})?
 			}
-			None => chapter.key,
+			None => chapter.key.clone(),
 		};
 
         let url = Url::chapter(&manga.key, &chapter_key).to_string();
@@ -105,12 +132,7 @@ impl Source for Bilinovel {
             if page == MAX_CHAPTER_PAGES { bail!("章节过长，请打开原网页 {url}"); }
             current = next;
         }
-        let text = fragments.join("\n\n");
-		Ok(vec![Page {
-			content: PageContent::text(text),
-			..Default::default()
-		}])
-	}
+        return Ok(fragments.join("\n\n"));
 }
 
 impl ListingProvider for Bilinovel {

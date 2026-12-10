@@ -305,12 +305,22 @@ pub fn extract_fragment(html: &str, chapter_id: Option<i64>, params: Option<&cra
         if crate::markdown::invisible(&child) { continue; }
         if matches!(child.tag_name().as_deref(), Some("p" | "div" | "section" | "blockquote")) {
             let mut plain = String::new();
-            crate::markdown::visible_text(&child, &mut plain);
+            // Simple prose is common on real chapters. SwiftSoup can supply
+            // the complete text directly without materializing individual nodes.
+            if child.children().next().is_none() {
+                plain = child.text().unwrap_or_default();
+            } else {
+                crate::markdown::visible_text(&child, &mut plain);
+            }
             // When links or emphasis wrap a notice, their Markdown syntax must
             // not interrupt detection. Keep rich formatting on normal pages.
             if child.tag_name().as_deref() == Some("p") && !plain.trim().is_empty() { slots.push(parts.len()); }
+            let markdown = if child.children().next().is_none() {
+                use aidoku::helpers::string::PlainText;
+                plain.escape_markdown().to_string()
+            } else { paragraph_to_markdown(&child) };
             visible.push(plain);
-            parts.push(paragraph_to_markdown(&child));
+            parts.push(markdown);
         } else if child.tag_name().as_deref() == Some("img") {
             if let Some(url) = child.attr("data-src").or_else(|| child.attr("src"))
                 && url.starts_with("https://") && !url.contains(['<','>','\n']) {
