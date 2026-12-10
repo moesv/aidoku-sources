@@ -1,0 +1,22 @@
+name: Aidoku native chapter replay
+on:
+  push:
+    branches: [build/bilinovel-v5]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Aidoku/AidokuRunner
+          ref: 2ed3f0d395be0c3ee9ebe238e2ffcead0094613f
+          path: runner
+      - run: |
+          curl -fsSL https://github.com/moesv/aidoku-sources/releases/download/zh.bilinovel-v4/zh.bilinovel-v4.aix -o v4.zip
+          unzip -p v4.zip Payload/main.wasm > ci/reader.wasm
+          cp ci/ChapterReplay.swift runner/Tests/AidokuRunnerTests/
+          cd runner
+          REPLAY_ROOT="$GITHUB_WORKSPACE/ci" swift test --filter ChapterReplay
