@@ -1,0 +1,39 @@
+name: Test and package zh.bilinovel
+on:
+  push:
+    branches: [build/bilinovel-v3]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.99.0'
+          targets: wasm32-unknown-unknown
+      - uses: actions/cache@v4
+        id: runner
+        with:
+          path: ~/.cargo/bin/aidoku-test-runner
+          key: aidoku-runner-ae6485e-1.99-v1
+      - if: steps.runner.outputs.cache-hit != 'true'
+        run: cargo install --locked --debug --git https://github.com/Aidoku/aidoku-rs --rev ae6485e3c14ecd1fd5497d170eae884c68d04a87 aidoku-test-runner
+        env:
+          CARGO_PROFILE_DEV_DEBUG: 0
+      - name: Build release and verify fixture tests
+        working-directory: zh.bilinovel
+        run: |
+          cargo build --release --locked
+          cargo test --locked
+          mkdir Payload
+          cp res/* Payload/
+          cp target/wasm32-unknown-unknown/release/bilinovel.wasm Payload/main.wasm
+          node -e "const b=require('fs').readFileSync('Payload/main.wasm');if(!WebAssembly.validate(b))throw Error('invalid wasm'); const e=WebAssembly.Module.exports(new WebAssembly.Module(b));if(!e.some(x=>x.name==='get_page_list'))throw Error('missing reader export')"
+          zip -q -r zh.bilinovel-v3.aix Payload
+          unzip -t zh.bilinovel-v3.aix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zh.bilinovel-v3
+          path: zh.bilinovel/zh.bilinovel-v3.aix
