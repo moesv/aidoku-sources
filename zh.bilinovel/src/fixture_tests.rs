@@ -61,3 +61,10 @@ fn marker_only_is_empty_but_intervening_dialogue_is_preserved() {
     let html = aidoku::alloc::format!("<div id='acontent'><p>屏幕说{marker}</p><p>然后呢？</p></div>");
     assert!(read_fragment(&html).unwrap().contains(marker));
 }
+
+#[aidoku_test]
+fn current_script_restores_chapter_175519_tail() {
+    let params = super::restore::parse_params(include_str!("../fixtures/chapterlog-infix.txt")).unwrap();
+    assert_eq!(params.fixed_length, 20);
+    assert_eq!(&super::restore::restore_indices(28, 175519, &params)[20..], &[22,26,20,23,21,27,25,24]);
+}

@@ -74,7 +74,7 @@ const DEFAULT_FIXED_LENGTH: i64 = 20;
 /// variants; returns `None` when neither parses, in which case callers
 /// should fall back to the document order.
 pub fn parse_params(js: &str) -> Option<ShuffleParams> {
-	parse_plain(js).or_else(|| parse_obfuscated(js))
+	parse_infix(js).or_else(|| parse_plain(js)).or_else(|| parse_obfuscated(js))
 }
 
 /// The chapter pages carry `var ReadParams={...chapterid:'12345',...}`;
@@ -128,6 +128,24 @@ fn parse_saved_params(saved: &str) -> Option<ShuffleParams> {
 		c: values[4],
 		modulus: values[5],
 	})
+}
+
+// Current scripts use infix arithmetic on obfuscated names. Read numeric
+// expressions only; no part of the remote script is executed.
+fn parse_infix(js: &str) -> Option<ShuffleParams> {
+    static SEED: Lazy<Regex> = Lazy::new(|| Regex::new(r"Number\(\w+\)\s*\*\s*\(([^()]+)\)\s*\+\s*\(([^()]+)\)").unwrap());
+    static LCG: Lazy<Regex> = Lazy::new(|| Regex::new(r"(\w+)\s*=\s*\(\s*(\w+)\s*\*\s*\(([^()]+)\)\s*\+\s*\(([^()]+)\)\s*\)\s*%\s*\(([^()]+)\)").unwrap());
+    static LIMIT: Lazy<Regex> = Lazy::new(|| Regex::new(r"if\(\w+>(\w+)\)\{var \w+=\[\],\w+=\[\]").unwrap());
+    let seed = SEED.captures(js)?;
+    let state = LCG.captures_iter(js).find(|c| c[1] == c[2])?;
+    let limit = LIMIT.captures(js)?;
+    let definition = Regex::new(&format!(r"var {}=([^;]+);", regex::escape(&limit[1]))).ok()?;
+    let params = ShuffleParams {
+        fixed_length: eval_int_expression(&definition.captures(js)?[1])?,
+        seed_multiplier: eval_int_expression(&seed[1])?, seed_offset: eval_int_expression(&seed[2])?,
+        a: eval_int_expression(&state[3])?, c: eval_int_expression(&state[4])?, modulus: eval_int_expression(&state[5])?,
+    };
+    (params.fixed_length >= 0 && params.seed_multiplier > 0 && params.seed_offset >= 0 && params.a > 0 && params.c >= 0 && params.modulus > params.a && params.modulus > params.c).then_some(params)
 }
 
 fn parse_plain(js: &str) -> Option<ShuffleParams> {
