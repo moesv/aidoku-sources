@@ -37,6 +37,15 @@ jobs:
           node -e "const b=require('fs').readFileSync('Payload/main.wasm');if(!WebAssembly.validate(b))throw Error('invalid wasm'); const e=WebAssembly.Module.exports(new WebAssembly.Module(b));if(!e.some(x=>x.name==='get_page_list'))throw Error('missing reader export')"
           zip -q -r zh.bilinovel-v5.aix Payload
           unzip -t zh.bilinovel-v5.aix
+      - name: Replay released WASM with the Aidoku 0.9.1 Wasm3 core
+        run: |
+          curl -fsSL https://codeload.github.com/Skittyblock/Wasm3/tar.gz/6a64d8bfc6a235f1ee3f8b57f692494fbf72ed19 | tar xz -C "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP"/Wasm3-*/Sources/wasm3-c && gcc -shared -fPIC -O1 -Dd_m3MaxDuplicateFunctionImpl=10 -Iinclude m3_*.c -o "$RUNNER_TEMP/libwasm3.so" -lm)
+          python3 -m venv "$RUNNER_TEMP/replay"
+          "$RUNNER_TEMP/replay/bin/pip" install beautifulsoup4 html5lib
+          for fixture in ci/chapter.html ci/full.html; do
+            "$RUNNER_TEMP/replay/bin/python" ci/wasm_replay.py "$RUNNER_TEMP/libwasm3.so" zh.bilinovel/Payload/main.wasm "$fixture" ci/chapterlog.js
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: zh.bilinovel-v5

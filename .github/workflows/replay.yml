@@ -4,6 +4,7 @@ on:
     branches: [build/bilinovel-v5]
 permissions:
   contents: read
+  actions: read
 jobs:
   replay:
     runs-on: macos-15
@@ -14,9 +15,18 @@ jobs:
           repository: Aidoku/AidokuRunner
           ref: 2ed3f0d395be0c3ee9ebe238e2ffcead0094613f
           path: runner
-      - run: |
-          curl -fsSL https://github.com/moesv/aidoku-sources/releases/download/zh.bilinovel-v4/zh.bilinovel-v4.aix -o v4.zip
-          unzip -p v4.zip Payload/main.wasm > ci/reader.wasm
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 48624932410 -n zh.bilinovel-v5
+          unzip -p zh.bilinovel-v5.aix Payload/main.wasm > ci/reader.wasm
           cp ci/ChapterReplay.swift runner/Tests/AidokuRunnerTests/
           cd runner
+          swift package resolve
+          python3 - <<'PY'
+          from pathlib import Path
+          for p in [Path('Package.swift'),Path('.build/checkouts/Wasm3/Package.swift')]:
+              p.chmod(0o644)
+              p.write_text(p.read_text().replace('plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]', 'plugins: []'))
+          PY
           REPLAY_ROOT="$GITHUB_WORKSPACE/ci" swift test --filter ChapterReplay
